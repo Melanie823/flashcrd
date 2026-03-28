@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>單字學習卡 (SRS模式)</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Lucide 圖示庫 -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* 補足自定義動畫效果 */
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes zoomIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        @keyframes slideInBottom { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .animate-fade-in { animation: fadeIn 0.2s ease-in forwards; }
+        .animate-zoom-in { animation: zoomIn 0.3s ease-out forwards; }
+        .animate-slide-in { animation: slideInBottom 0.3s ease-out forwards; }
+        
+        /* 隱藏元素用 */
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-50 flex flex-col items-center py-12 px-4 font-sans text-gray-800 relative selection:bg-indigo-100 selection:text-indigo-900">
+
+    <!-- 頂部 Header 與操作區 -->
+    <div class="w-full max-w-2xl flex justify-between items-center mb-6 bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+        <div class="flex items-center gap-3 text-indigo-600">
+            <i data-lucide="book-open" class="w-7 h-7"></i>
+            <h1 class="text-xl font-bold">單字學習卡 (SRS模式)</h1>
+        </div>
+        
+        <div class="flex items-center gap-2">
+            <input type="file" id="csv-upload" accept=".csv" class="hidden" />
+            <button id="btn-upload" class="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-full transition-colors" title="匯入 CSV">
+                <i data-lucide="upload" class="w-6 h-6"></i>
+            </button>
+            <button id="btn-info" class="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-full transition-colors" title="快捷鍵與說明">
+                <i data-lucide="info" class="w-6 h-6"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- 結算畫面區塊 (初始隱藏) -->
+    <div id="summary-view" class="hidden bg-white p-10 rounded-3xl shadow-lg border border-slate-100 text-center max-w-md w-full animate-zoom-in">
+        <div class="inline-flex items-center justify-center w-20 h-20 bg-yellow-100 text-yellow-500 rounded-full mb-6">
+            <i data-lucide="trophy" class="w-10 h-10"></i>
+        </div>
+        <h2 class="text-3xl font-bold text-slate-800 mb-2">完成練習！</h2>
+        <p class="text-slate-500 mb-8">您已經複習完所有的單字卡。</p>
+        
+        <div class="grid grid-cols-2 gap-4 mb-8 text-left">
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                <span class="block text-sm text-slate-400 mb-1">Again 次數</span>
+                <span id="stat-again-summary" class="text-xl font-bold text-red-500">0</span>
+            </div>
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                <span class="block text-sm text-slate-400 mb-1">Hard 次數</span>
+                <span id="stat-hard-summary" class="text-xl font-bold text-orange-500">0</span>
+            </div>
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                <span class="block text-sm text-slate-400 mb-1">Good 次數</span>
+                <span id="stat-good-summary" class="text-xl font-bold text-blue-500">0</span>
+            </div>
+            <div class="bg-slate-50 p-4 rounded-xl border border-slate-100">
+                <span class="block text-sm text-slate-400 mb-1">Easy 次數</span>
+                <span id="stat-easy-summary" class="text-xl font-bold text-emerald-500">0</span>
+            </div>
+        </div>
+
+        <button id="btn-restart" class="w-full flex justify-center items-center gap-2 bg-indigo-600 text-white py-3 rounded-xl font-bold hover:bg-indigo-700 transition-colors">
+            <i data-lucide="rotate-ccw" class="w-5 h-5"></i>
+            重新開始
+        </button>
+    </div>
+
+    <!-- 學習卡片區塊 -->
+    <div id="card-view" class="w-full max-w-2xl flex flex-col relative select-none">
+        <!-- 卡片本體 -->
+        <div class="bg-white rounded-3xl shadow-lg border border-slate-200 overflow-hidden flex flex-col relative">
+            
+            <!-- 卡片上方進度條與統計資訊 (一體化) -->
+            <div class="w-full bg-slate-50 border-b border-slate-100 px-4 sm:px-6 py-3 flex items-center justify-between gap-3 sm:gap-4">
+                <div id="progress-text" class="text-sm font-bold text-slate-500 whitespace-nowrap">0 / 0</div>
+                
+                <div class="flex-1 h-1.5 sm:h-2 bg-slate-200 rounded-full overflow-hidden flex-shrink">
+                    <div id="progress-bar" class="h-full bg-indigo-500 transition-all duration-300 ease-out" style="width: 0%"></div>
+                </div>
+
+                <div class="flex gap-2 sm:gap-3 text-xs font-bold whitespace-nowrap">
+                    <span class="text-red-500" title="立刻再次複習">Again: <span id="stat-again">0</span></span>
+                    <span class="text-slate-300">|</span>
+                    <span class="text-orange-500" title="插入到中間">Hard: <span id="stat-hard">0</span></span>
+                    <span class="text-slate-300">|</span>
+                    <span class="text-blue-500" title="移至末端">Good: <span id="stat-good">0</span></span>
+                    <span class="text-slate-300">|</span>
+                    <span class="text-emerald-500" title="移出練習">Easy: <span id="stat-easy">0</span></span>
+                </div>
+            </div>
+
+            <!-- 卡片內容顯示區域 -->
+            <div id="card-content-area" class="flex-grow flex items-center justify-center p-6 sm:p-8 min-h-[360px] cursor-pointer">
+                
+                <!-- 正面內容 -->
+                <div id="card-front" class="flex items-center gap-5">
+                    <h2 id="front-word" class="text-5xl sm:text-7xl font-bold tracking-tight text-slate-800"></h2>
+                    <button id="btn-speak-front" class="p-3 bg-slate-100 text-slate-600 rounded-full hover:bg-indigo-100 hover:text-indigo-600 transition-colors" title="朗讀單字 (Enter)">
+                        <i data-lucide="volume-2" class="w-8 h-8"></i>
+                    </button>
+                </div>
+
+                <!-- 背面內容 -->
+                <div id="card-back" class="hidden w-full h-full flex-col justify-start sm:justify-center items-center text-left animate-fade-in">
+                    <!-- 動態圖片 -->
+                    <img id="back-image" src="" alt="card image" class="h-32 sm:h-40 w-full max-w-[280px] object-cover rounded-xl mb-3 shadow-sm bg-slate-100" />
+                    <!-- 動態文字 -->
+                    <div id="back-text" class="w-full space-y-0.5 sm:space-y-1 text-slate-700"></div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- 底部操作按鈕區 -->
+        <div class="w-full mt-6">
+            <!-- 翻面按鈕 -->
+            <button id="btn-flip" class="w-full flex justify-center items-center gap-2 px-8 py-4 rounded-2xl font-bold text-lg bg-slate-800 text-white shadow-lg hover:bg-slate-700 hover:shadow-xl transition-all">
+                <i data-lucide="rotate-cw" class="w-6 h-6"></i>
+                顯示答案 (空白鍵)
+            </button>
+            
+            <!-- 評分按鈕 (背面顯示) -->
+            <div id="rating-buttons" class="hidden grid-cols-2 sm:grid-cols-4 gap-3 animate-slide-in">
+                <button data-rating="again" class="flex items-center justify-center py-4 px-2 rounded-2xl bg-red-50 text-red-700 border-2 border-red-200 hover:bg-red-100 hover:border-red-300 transition-colors">
+                    <span class="font-bold text-lg">Again</span>
+                </button>
+                <button data-rating="hard" class="flex items-center justify-center py-4 px-2 rounded-2xl bg-orange-50 text-orange-700 border-2 border-orange-200 hover:bg-orange-100 hover:border-orange-300 transition-colors">
+                    <span class="font-bold text-lg">Hard</span>
+                </button>
+                <button data-rating="good" class="flex items-center justify-center py-4 px-2 rounded-2xl bg-blue-50 text-blue-700 border-2 border-blue-200 hover:bg-blue-100 hover:border-blue-300 transition-colors">
+                    <span class="font-bold text-lg">Good</span>
+                </button>
+                <button data-rating="easy" class="flex items-center justify-center py-4 px-2 rounded-2xl bg-emerald-50 text-emerald-700 border-2 border-emerald-200 hover:bg-emerald-100 hover:border-emerald-300 transition-colors">
+                    <span class="font-bold text-lg">Easy</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 快捷鍵與操作說明 Modal -->
+    <div id="info-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 animate-fade-in">
+        <div class="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden animate-zoom-in" onclick="event.stopPropagation()">
+            <!-- Modal Header -->
+            <div class="flex justify-between items-center bg-slate-50 px-6 py-4 border-b border-slate-100">
+                <h2 class="text-xl font-bold flex items-center gap-2 text-slate-800">
+                    <i data-lucide="info" class="w-6 h-6 text-indigo-600"></i>
+                    操作說明與快捷鍵
+                </h2>
+                <button id="btn-close-modal" class="text-slate-400 hover:text-slate-600 hover:bg-slate-200 p-2 rounded-full transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <!-- Modal Content -->
+            <div class="p-6 space-y-6 text-slate-700">
+                <div>
+                    <h3 class="text-sm font-bold text-indigo-600 uppercase tracking-wider mb-3">基本快捷鍵</h3>
+                    <ul class="space-y-3">
+                        <li class="flex items-center gap-3">
+                            <kbd class="px-2 py-1 bg-slate-100 border border-slate-300 rounded shadow-sm font-mono text-sm min-w-[60px] text-center">Space</kbd>
+                            <span>顯示答案 / 卡片翻面</span>
+                        </li>
+                        <li class="flex items-center gap-3">
+                            <kbd class="px-2 py-1 bg-slate-100 border border-slate-300 rounded shadow-sm font-mono text-sm min-w-[60px] text-center">Enter</kbd>
+                            <span>朗讀單字 / 例句</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h3 class="text-sm font-bold text-indigo-600 uppercase tracking-wider mb-3">間隔重複系統 (SRS) 分類</h3>
+                    <ul class="space-y-4">
+                        <li class="flex items-start gap-3">
+                            <kbd class="px-2 py-1 bg-red-100 border border-red-300 text-red-800 rounded shadow-sm font-mono text-sm">1</kbd>
+                            <div>
+                                <span class="font-bold text-red-600">Again (完全不記得)</span>
+                                <p class="text-sm text-slate-500 mt-1">卡片會安插在剩下卡片的第 2 個位置，立刻再次測驗。</p>
+                            </div>
+                        </li>
+                        <li class="flex items-start gap-3">
+                            <kbd class="px-2 py-1 bg-orange-100 border border-orange-300 text-orange-800 rounded shadow-sm font-mono text-sm">2</kbd>
+                            <div>
+                                <span class="font-bold text-orange-600">Hard (有點印象但想不起來)</span>
+                                <p class="text-sm text-slate-500 mt-1">卡片會插入到剩下所有待複習卡片的正中間。</p>
+                            </div>
+                        </li>
+                        <li class="flex items-start gap-3">
+                            <kbd class="px-2 py-1 bg-blue-100 border border-blue-300 text-blue-800 rounded shadow-sm font-mono text-sm">3</kbd>
+                            <div>
+                                <span class="font-bold text-blue-600">Good (記得，但需花時間想)</span>
+                                <p class="text-sm text-slate-500 mt-1">卡片會移到所有卡片的最後端，稍後再考一次。</p>
+                            </div>
+                        </li>
+                        <li class="flex items-start gap-3">
+                            <kbd class="px-2 py-1 bg-emerald-100 border border-emerald-300 text-emerald-800 rounded shadow-sm font-mono text-sm">4</kbd>
+                            <div>
+                                <span class="font-bold text-emerald-600">Easy (非常熟練)</span>
+                                <p class="text-sm text-slate-500 mt-1">從本次的練習排程中移除此卡片，直接進入下一個單字。</p>
+                            </div>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="bg-slate-50 px-6 py-4 border-t border-slate-100 text-right">
+                <button id="btn-understand-modal" class="px-6 py-2 bg-slate-800 text-white font-bold rounded-xl hover:bg-slate-700 transition-colors">
+                    了解
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 預設的示範資料
+        const defaultCards = [
+            {
+                front: "arrive",
+                back: "arrive (v.) 到達、抵達\n【詞性變化】\narrival (n.) 到達、抵達\n【搭配詞】\narrive at the airport 到達機場\narrive in London 到達倫敦\n【例句】\nWe arrived at the hotel very late at night.(我們在深夜很晚才到達飯店。)",
+                exampleEn: "We arrived at the hotel very late at night."
+            },
+            {
+                front: "because",
+                back: "because (conj.) 因為\n【搭配詞】\nbecause of + 名詞 (因為...)\n【例句】\nI stayed at home because it was raining. (因為下雨，所以我待在家裡。)",
+                exampleEn: "I stayed at home because it was raining."
+            }
+        ];
+
+        // 狀態變數
+        let allCards = [...defaultCards];
+        let reviewQueue = [...defaultCards];
+        let isFlipped = false;
+        let stats = { again: 0, hard: 0, good: 0, easy: 0 };
+        let showInfo = false;
+
+        // --- 新增：進度儲存與讀取功能 ---
+        function saveProgress() {
+            const data = {
+                allCards: allCards,
+                reviewQueue: reviewQueue,
+                stats: stats
+            };
+            localStorage.setItem('flashcards_progress', JSON.stringify(data));
+        }
+
+        function loadProgress() {
+            const saved = localStorage.getItem('flashcards_progress');
+            if (saved) {
+                try {
+                    const data = JSON.parse(saved);
+                    // 確認有儲存資料，且 allCards 有內容
+                    if (data.allCards && data.allCards.length > 0) {
+                        allCards = data.allCards;
+                        reviewQueue = data.reviewQueue || [];
+                        stats = data.stats || { again: 0, hard: 0, good: 0, easy: 0 };
+                        isFlipped = false; // 重新載入時一律先顯示正面
+                        return true;
+                    }
+                } catch (e) {
+                    console.error('讀取儲存進度失敗:', e);
+                }
+            }
+            return false;
+        }
+
+        // 啟動時優先嘗試載入進度
+        if (!loadProgress()) {
+            allCards = [...defaultCards];
+            reviewQueue = [...defaultCards];
+            stats = { again: 0, hard: 0, good: 0, easy: 0 };
+        }
+        // ---------------------------------
+
+        // 元素綁定
+        const elCardView = document.getElementById('card-view');
+        const elSummaryView = document.getElementById('summary-view');
+        
+        const elFrontWord = document.getElementById('front-word');
+        const elBackImage = document.getElementById('back-image');
+        const elBackText = document.getElementById('back-text');
+        const elCardFront = document.getElementById('card-front');
+        const elCardBack = document.getElementById('card-back');
+        const elCardContentArea = document.getElementById('card-content-area');
+        
+        const elBtnFlip = document.getElementById('btn-flip');
+        const elRatingButtons = document.getElementById('rating-buttons');
+        const elBtnSpeakFront = document.getElementById('btn-speak-front');
+        
+        const elProgressBar = document.getElementById('progress-bar');
+        const elProgressText = document.getElementById('progress-text');
+        
+        const elInfoModal = document.getElementById('info-modal');
+
+        // 處理並擷取例句中的純英文部分
+        function extractExampleEn(backText) {
+            const lines = backText.split('\n');
+            const exampleIdx = lines.findIndex(l => l.includes('【例句】'));
+            if (exampleIdx !== -1 && exampleIdx + 1 < lines.length) {
+                const exLine = lines[exampleIdx + 1];
+                const match = exLine.match(/^[^(（]+/);
+                return match ? match[0].trim() : exLine;
+            }
+            return '';
+        }
+
+        // 處理包含雙引號與換行的標準 CSV 格式
+        function parseCSV(text) {
+            const result = [];
+            let row = [];
+            let startValueIdx = 0;
+            let inQuotes = false;
+            let i = 0;
+
+            for (i = 0; i < text.length; i++) {
+                let char = text[i];
+                if (char === '"') {
+                    inQuotes = !inQuotes;
+                } else if (char === ',' && !inQuotes) {
+                    let val = text.substring(startValueIdx, i);
+                    if (val.startsWith('"') && val.endsWith('"')) val = val.substring(1, val.length - 1).replace(/""/g, '"');
+                    row.push(val.trim());
+                    startValueIdx = i + 1;
+                } else if (char === '\n' && !inQuotes) {
+                    let val = text.substring(startValueIdx, i);
+                    if (val.endsWith('\r')) val = val.substring(0, val.length - 1);
+                    if (val.startsWith('"') && val.endsWith('"')) val = val.substring(1, val.length - 1).replace(/""/g, '"');
+                    row.push(val.trim());
+                    if (row.length > 0 && row.some(x => x)) result.push(row);
+                    row = [];
+                    startValueIdx = i + 1;
+                }
+            }
+            
+            let val = text.substring(startValueIdx, i);
+            if (val.endsWith('\r')) val = val.substring(0, val.length - 1);
+            if (val.startsWith('"') && val.endsWith('"')) val = val.substring(1, val.length - 1).replace(/""/g, '"');
+            row.push(val.trim());
+            if (row.length > 0 && row.some(x => x)) result.push(row);
+            
+            return result;
+        }
+
+        // --- 朗讀功能 (優化版本) ---
+        let availableVoices = [];
+        // 確保載入系統語音 (部分瀏覽器需要監聽事件)
+        window.speechSynthesis.onvoiceschanged = () => {
+            availableVoices = window.speechSynthesis.getVoices();
+        };
+
+        function speak(text) {
+            window.speechSynthesis.cancel();
+            if (!text) return;
+            
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'en-US';
+            
+            // 如果還沒取得過語音清單，手動抓一次
+            if (availableVoices.length === 0) {
+                availableVoices = window.speechSynthesis.getVoices();
+            }
+
+            // 換回上一版的男聲設定
+            const preferredVoices = [
+                'Google UK English Male',
+                'Daniel',         // Mac 內建高品質英國男聲
+                'Microsoft David',// Windows 內建男聲
+                'Google US English',
+                'Alex'            // Mac 經典男聲
+            ];
+
+            let selectedVoice = null;
+            // 嘗試找到偏好的聲音
+            for (let name of preferredVoices) {
+                selectedVoice = availableVoices.find(v => v.name.includes(name));
+                if (selectedVoice) break;
+            }
+
+            // 如果找不到偏好的，就隨便挑一個非預設的英文聲音
+            if (!selectedVoice) {
+                selectedVoice = availableVoices.find(v => v.lang.startsWith('en') && !v.default);
+            }
+
+            if (selectedVoice) {
+                utterance.voice = selectedVoice;
+            }
+
+            // 【依據要求調整的聲音設定】
+            utterance.rate = 1.15; // 語速：稍微偏快的 1.15 倍
+            utterance.pitch = 1.0; // 音調：維持正常自然人聲
+            
+            window.speechSynthesis.speak(utterance);
+        }
+        // ------------------------
+
+        // 預載圖片
+        function preloadImages() {
+            const cardsToPreload = reviewQueue.slice(0, 4);
+            cardsToPreload.forEach(card => {
+                if (card && card.front) {
+                    const img = new Image();
+                    img.src = `https://loremflickr.com/320/240/${encodeURIComponent(card.front)}`;
+                }
+            });
+        }
+
+        // 渲染主要介面
+        function render() {
+            if (allCards.length === 0) return;
+
+            // 結算畫面判斷
+            if (reviewQueue.length === 0) {
+                elCardView.classList.add('hidden');
+                elSummaryView.classList.remove('hidden');
+                
+                document.getElementById('stat-again-summary').textContent = stats.again;
+                document.getElementById('stat-hard-summary').textContent = stats.hard;
+                document.getElementById('stat-good-summary').textContent = stats.good;
+                document.getElementById('stat-easy-summary').textContent = stats.easy;
+                return;
+            }
+
+            // 顯示卡片畫面
+            elCardView.classList.remove('hidden');
+            elSummaryView.classList.add('hidden');
+
+            const currentCard = reviewQueue[0];
+
+            // 更新頂部數據
+            elProgressText.textContent = `${reviewQueue.length} / ${allCards.length}`;
+            const percentage = ((allCards.length - reviewQueue.length) / allCards.length) * 100;
+            elProgressBar.style.width = `${percentage}%`;
+
+            document.getElementById('stat-again').textContent = stats.again;
+            document.getElementById('stat-hard').textContent = stats.hard;
+            document.getElementById('stat-good').textContent = stats.good;
+            document.getElementById('stat-easy').textContent = stats.easy;
+
+            if (!isFlipped) {
+                // 顯示正面
+                elCardFront.classList.remove('hidden');
+                elCardFront.classList.add('flex');
+                elCardBack.classList.add('hidden');
+                elCardBack.classList.remove('flex');
+                
+                elBtnFlip.classList.remove('hidden');
+                elBtnFlip.classList.add('flex');
+                elRatingButtons.classList.add('hidden');
+                elRatingButtons.classList.remove('grid');
+
+                elFrontWord.textContent = currentCard.front;
+                
+                // 自動朗讀正面
+                speak(currentCard.front);
+            } else {
+                // 顯示背面
+                elCardFront.classList.add('hidden');
+                elCardFront.classList.remove('flex');
+                elCardBack.classList.remove('hidden');
+                elCardBack.classList.add('flex');
+                
+                elBtnFlip.classList.add('hidden');
+                elBtnFlip.classList.remove('flex');
+                elRatingButtons.classList.remove('hidden');
+                elRatingButtons.classList.add('grid');
+
+                // 設定圖片
+                elBackImage.src = `https://loremflickr.com/320/240/${encodeURIComponent(currentCard.front)}`;
+
+                // 產生背面文字 HTML
+                const lines = currentCard.back.split('\n');
+                let htmlContent = '';
+                
+                lines.forEach((line, index) => {
+                    if (!line.trim()) return;
+                    
+                    const isExampleHeader = line.includes('【例句】');
+                    const isExampleSentence = index > 0 && lines[index - 1].includes('【例句】');
+                    
+                    const marginClass = isExampleHeader ? 'mt-2' : '';
+                    const spanClass = isExampleHeader ? 
+                        'font-bold text-indigo-600 text-sm bg-indigo-50 px-2 py-0.5 rounded-md inline-block leading-snug' : 
+                        'flex-1 text-sm sm:text-base leading-snug';
+                    
+                    let btnHtml = '';
+                    if (isExampleSentence && currentCard.exampleEn) {
+                        // 使用內聯 SVG 而非 lucide icon 以避免動態生成時圖示載入問題
+                        btnHtml = `
+                            <button onclick="event.stopPropagation(); speak('${currentCard.exampleEn.replace(/'/g, "\\'")}')" class="p-1 mt-0.5 bg-slate-100 text-slate-600 rounded-full hover:bg-indigo-100 hover:text-indigo-600 transition-colors flex-shrink-0" title="朗讀例句">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>
+                            </button>
+                        `;
+                    }
+
+                    htmlContent += `
+                        <div class="flex items-start gap-2 ${marginClass}">
+                            <span class="${spanClass}">${line}</span>
+                            ${btnHtml}
+                        </div>
+                    `;
+                });
+                
+                elBackText.innerHTML = htmlContent;
+
+                // 自動朗讀例句
+                if (currentCard.exampleEn) {
+                    speak(currentCard.exampleEn);
+                }
+            }
+
+            // 啟動預載
+            preloadImages();
+        }
+
+        // 翻轉卡片
+        function toggleFlip() {
+            if (!isFlipped && reviewQueue.length > 0) {
+                isFlipped = true;
+                render();
+            }
+        }
+
+        // 處理 SRS 評價
+        function handleReview(rating) {
+            if (reviewQueue.length === 0) return;
+            
+            const currentCard = reviewQueue[0];
+            const restQueue = reviewQueue.slice(1);
+
+            if (rating === 'again') {
+                restQueue.splice(1, 0, currentCard);
+            } else if (rating === 'hard') {
+                const midIndex = Math.floor(restQueue.length / 2);
+                restQueue.splice(midIndex, 0, currentCard);
+            } else if (rating === 'good') {
+                restQueue.push(currentCard);
+            }
+            // easy 則直接移除
+
+            reviewQueue = restQueue;
+            stats[rating]++;
+            isFlipped = false;
+            
+            saveProgress(); // 每次評分後儲存進度
+            render();
+        }
+
+        // 重來
+        function restart() {
+            reviewQueue = [...allCards];
+            stats = { again: 0, hard: 0, good: 0, easy: 0 };
+            isFlipped = false;
+            
+            saveProgress(); // 重新開始時儲存進度
+            render();
+        }
+
+        // Modal 顯示控制
+        function toggleModal(show) {
+            showInfo = show;
+            if (show) {
+                elInfoModal.classList.remove('hidden');
+                elInfoModal.classList.add('flex');
+            } else {
+                elInfoModal.classList.add('hidden');
+                elInfoModal.classList.remove('flex');
+            }
+        }
+
+        // 事件綁定
+        document.getElementById('btn-upload').addEventListener('click', () => document.getElementById('csv-upload').click());
+        document.getElementById('btn-info').addEventListener('click', () => toggleModal(true));
+        document.getElementById('btn-close-modal').addEventListener('click', () => toggleModal(false));
+        document.getElementById('btn-understand-modal').addEventListener('click', () => toggleModal(false));
+        elInfoModal.addEventListener('click', () => toggleModal(false));
+        
+        elCardContentArea.addEventListener('click', () => {
+            if (!isFlipped) toggleFlip();
+        });
+        elBtnFlip.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleFlip();
+        });
+        elBtnSpeakFront.addEventListener('click', (e) => {
+            e.stopPropagation();
+            speak(reviewQueue[0]?.front);
+        });
+        document.getElementById('btn-restart').addEventListener('click', restart);
+
+        // 綁定四個評分按鈕
+        document.querySelectorAll('#rating-buttons button').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                handleReview(e.currentTarget.dataset.rating);
+            });
+        });
+
+        // 讀取 CSV
+        document.getElementById('csv-upload').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const text = event.target.result;
+                const parsed = parseCSV(text);
+                
+                const newCards = parsed.filter(row => row.length >= 2).map(row => {
+                    return {
+                        front: row[0],
+                        back: row[1],
+                        exampleEn: extractExampleEn(row[1])
+                    };
+                });
+
+                if (newCards.length > 0) {
+                    allCards = newCards;
+                    reviewQueue = [...newCards];
+                    stats = { again: 0, hard: 0, good: 0, easy: 0 };
+                    isFlipped = false;
+                    
+                    saveProgress(); // 上傳新單字庫時儲存進度
+                    render();
+                } else {
+                    alert("無法讀取 CSV 內容，請確認格式是否正確。");
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = ''; // 清空以允許重複上傳相同檔案
+        });
+
+        // 快捷鍵
+        window.addEventListener('keydown', (e) => {
+            if (showInfo) {
+                if (e.key === 'Escape') toggleModal(false);
+                return;
+            }
+
+            if (reviewQueue.length === 0) return;
+
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const currentCard = reviewQueue[0];
+                if (!isFlipped) {
+                    speak(currentCard.front);
+                } else if (currentCard.exampleEn) {
+                    speak(currentCard.exampleEn);
+                }
+            } else if (e.key === ' ') {
+                e.preventDefault();
+                if (!isFlipped) toggleFlip();
+            }
+
+            if (isFlipped) {
+                if (e.key === '1') handleReview('again');
+                if (e.key === '2') handleReview('hard');
+                if (e.key === '3') handleReview('good');
+                if (e.key === '4') handleReview('easy');
+            }
+        });
+
+        // 初始化
+        lucide.createIcons(); // 渲染所有預設圖示
+        render(); // 繪製初始畫面
+        
+    </script>
+</body>
+</html>
